@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conservative Codex PermissionRequest policy for local development checks."""
+"""Deny matching shell approval requests and defer all other decisions to Codex."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import json
 import re
 import shlex
 import sys
-from typing import Any, List, Optional
+from typing import Any
 
 
 DENY_PATTERNS = [
@@ -41,64 +41,6 @@ PUBLIC_EXPOSURE_PATTERNS = [
     r"(--host|--hostname|--listen|--bind)\s+0\.0\.0\.0\b",
 ]
 
-SAFE_NPM_SCRIPTS = {
-    "test",
-    "test:unit",
-    "test:integration",
-    "test:e2e",
-    "spec",
-    "check",
-    "lint",
-    "lint:fix",
-    "format",
-    "format:check",
-    "typecheck",
-    "type-check",
-    "build",
-    "dev",
-    "start",
-    "preview",
-    "storybook",
-}
-
-SAFE_DIRECT_COMMANDS = {
-    "pytest",
-    "rspec",
-    "rubocop",
-    "eslint",
-    "prettier",
-    "tsc",
-    "vite",
-    "vitest",
-    "jest",
-    "next",
-    "nuxt",
-    "astro",
-    "cargo",
-    "go",
-    "mix",
-    "dotnet",
-    "swift",
-    "xcodebuild",
-    "rails",
-    "django-admin",
-    "uvicorn",
-}
-
-
-def emit_allow() -> None:
-    print(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PermissionRequest",
-                    "decision": {"behavior": "allow"},
-                }
-            }
-        )
-    )
-
-
 def emit_deny(message: str) -> None:
     print(
         json.dumps(
@@ -124,110 +66,8 @@ def normalize_command(command: str) -> str:
     return command
 
 
-def split_words(command: str) -> List[str]:
-    try:
-        return shlex.split(command)
-    except ValueError:
-        return []
-
-
 def has_pattern(command: str, patterns: list[str]) -> bool:
     return any(re.search(pattern, command) for pattern in patterns)
-
-
-def script_name(words: List[str]) -> Optional[str]:
-    if not words:
-        return None
-
-    if words[0] in {"npm", "pnpm", "bun"}:
-        if len(words) >= 2 and words[1] == "run" and len(words) >= 3:
-            return words[2]
-        if len(words) >= 2 and words[1] in {"test", "start"}:
-            return words[1]
-
-    if words[0] == "yarn":
-        if len(words) >= 2 and words[1] == "run" and len(words) >= 3:
-            return words[2]
-        if len(words) >= 2:
-            return words[1]
-
-    return None
-
-
-def is_safe_script(script: str) -> bool:
-    return script in SAFE_NPM_SCRIPTS or any(
-        script.startswith(prefix + ":") for prefix in {"test", "lint", "typecheck", "type-check", "build"}
-    )
-
-
-def is_safe_direct_command(words: List[str]) -> bool:
-    if not words:
-        return False
-
-    cmd = words[0]
-
-    if cmd == "python" or cmd == "python3":
-        return len(words) >= 3 and words[1] == "-m" and words[2] in {"pytest", "unittest"}
-
-    if cmd == "uv":
-        return len(words) >= 3 and words[1] == "run" and words[2] in {"pytest", "ruff", "mypy"}
-
-    if cmd == "poetry":
-        return len(words) >= 3 and words[1] == "run" and words[2] in {"pytest", "ruff", "mypy"}
-
-    if cmd == "bundle":
-        return len(words) >= 3 and words[1] == "exec" and words[2] in {"rspec", "rubocop", "rails", "rake"}
-
-    if cmd == "cargo":
-        return len(words) >= 2 and words[1] in {"test", "check", "clippy", "build", "run"}
-
-    if cmd == "go":
-        return len(words) >= 2 and words[1] in {"test", "vet", "build", "run"}
-
-    if cmd == "mix":
-        return len(words) >= 2 and words[1] in {"test", "format", "compile"}
-
-    if cmd == "dotnet":
-        return len(words) >= 2 and words[1] in {"test", "build", "run"}
-
-    if cmd == "swift":
-        return len(words) >= 2 and words[1] in {"test", "build", "run"}
-
-    if cmd == "xcodebuild":
-        return "test" in words or "build" in words
-
-    if cmd == "rails":
-        return len(words) >= 2 and words[1] in {"server", "s", "test"}
-
-    if cmd == "django-admin":
-        return len(words) >= 2 and words[1] in {"runserver", "test"}
-
-    return cmd in SAFE_DIRECT_COMMANDS
-
-
-def should_allow(command: str) -> bool:
-    command = normalize_command(command)
-    lowered = command.lower()
-
-    if has_pattern(lowered, DENY_PATTERNS):
-        return False
-
-    if has_pattern(lowered, PUBLIC_EXPOSURE_PATTERNS):
-        return False
-
-    # Keep chained commands interactive unless every segment is plainly a local check.
-    if re.search(r"\s(&&|\|\||;|\|)\s", command):
-        return False
-
-    words = split_words(command)
-    if not words:
-        return False
-
-    script = script_name(words)
-    if script:
-        return is_safe_script(script)
-
-    return is_safe_direct_command(words)
 
 
 def main() -> int:
@@ -246,10 +86,6 @@ def main() -> int:
 
     if has_pattern(lowered, DENY_PATTERNS) or has_pattern(lowered, PUBLIC_EXPOSURE_PATTERNS):
         emit_deny("Blocked by Codex command approval policy. This command is destructive, publishing-related, public-facing, or security-bypass related.")
-        return 0
-
-    if should_allow(normalized):
-        emit_allow()
         return 0
 
     # No decision: let Codex use the normal approval flow.
