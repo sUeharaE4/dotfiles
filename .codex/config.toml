@@ -17,10 +17,10 @@ trust_level = "trusted"
 network_access = true
 
 [mcp_servers.spec-workflow]
-
+enabled = false
 command = "npx"
-args = ["-y", "@pimzino/spec-workflow-mcp@latest","."]
-startup_timeout_ms = 30000
+args = ["-y", "@pimzino/spec-workflow-mcp@latest", "."]
+startup_timeout_sec = 30
 
 [tui]
 status_line = ["model-with-reasoning", "current-dir", "context-remaining"]

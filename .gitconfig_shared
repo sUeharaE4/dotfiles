@@ -1,6 +1,11 @@
 [include]
   path = ~/.gitconfig.user
 
+# Requires Git with configured hook support and gitleaks on PATH (brew install gitleaks).
+[hook "personal-staged-checks"]
+    event = pre-commit
+    command = "gitleaks git --pre-commit --staged --redact --verbose && git diff --cached --no-ext-diff --check"
+
 [core]
     ignorecase = false
     quotepath = false
